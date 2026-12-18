@@ -1,69 +1,69 @@
 {
-  "id": "antiddos",
-  "name": "AntiDDoS",
+  "id": "ddosguard",
+  "name": "DDoS Guard",
   "description": "Ban flooding IPs and tighten per-IP limits while a service is under a distributed HTTP flood.",
   "version": "1.0",
   "stream": "no",
   "settings": {
-    "USE_ANTIDDOS": {
+    "USE_DDOSGUARD": {
       "context": "multisite",
       "default": "no",
-      "help": "Activate AntiDDoS protection.",
-      "id": "use-antiddos",
-      "label": "Use AntiDDoS",
+      "help": "Activate DDoS Guard protection.",
+      "id": "use-ddosguard",
+      "label": "Use DDoS Guard",
       "regex": "^(yes|no)$",
       "type": "check"
     },
-    "ANTIDDOS_WINDOW": {
+    "DDOSGUARD_WINDOW": {
       "context": "multisite",
       "default": "10",
       "help": "Counting window in seconds.",
-      "id": "antiddos-window",
+      "id": "ddosguard-window",
       "label": "Window (seconds)",
       "regex": "^[1-9][0-9]{0,4}$",
       "type": "text"
     },
-    "ANTIDDOS_IP_THRESHOLD": {
+    "DDOSGUARD_IP_THRESHOLD": {
       "context": "multisite",
       "default": "300",
       "help": "Requests a single IP may send per window before it is banned.",
-      "id": "antiddos-ip-threshold",
+      "id": "ddosguard-ip-threshold",
       "label": "Per-IP ban threshold",
       "regex": "^[1-9][0-9]{0,8}$",
       "type": "text"
     },
-    "ANTIDDOS_BAN_TIME": {
+    "DDOSGUARD_BAN_TIME": {
       "context": "multisite",
       "default": "3600",
       "help": "Ban duration in seconds.",
-      "id": "antiddos-ban-time",
+      "id": "ddosguard-ban-time",
       "label": "Ban duration (seconds)",
       "regex": "^[1-9][0-9]{0,8}$",
       "type": "text"
     },
-    "ANTIDDOS_SERVICE_THRESHOLD": {
+    "DDOSGUARD_SERVICE_THRESHOLD": {
       "context": "multisite",
       "default": "5000",
       "help": "Requests the whole service may receive per window, all IPs combined, before attack mode starts (0 disables attack mode).",
-      "id": "antiddos-service-threshold",
+      "id": "ddosguard-service-threshold",
       "label": "Attack mode threshold",
       "regex": "^(0|[1-9][0-9]{0,8})$",
       "type": "text"
     },
-    "ANTIDDOS_ATTACK_IP_THRESHOLD": {
+    "DDOSGUARD_ATTACK_IP_THRESHOLD": {
       "context": "multisite",
       "default": "50",
       "help": "Requests a single IP may send per window during attack mode before it receives HTTP 429.",
-      "id": "antiddos-attack-ip-threshold",
+      "id": "ddosguard-attack-ip-threshold",
       "label": "Per-IP limit in attack mode",
       "regex": "^[1-9][0-9]{0,8}$",
       "type": "text"
     },
-    "ANTIDDOS_ATTACK_DURATION": {
+    "DDOSGUARD_ATTACK_DURATION": {
       "context": "multisite",
       "default": "60",
       "help": "Seconds attack mode stays on after the service was last above its threshold.",
-      "id": "antiddos-attack-duration",
+      "id": "ddosguard-attack-duration",
       "label": "Attack mode duration (seconds)",
       "regex": "^[1-9][0-9]{0,4}$",
       "type": "text"

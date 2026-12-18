@@ -2,7 +2,7 @@ local class = require "middleclass"
 local plugin = require "bunkerweb.plugin"
 local utils = require "bunkerweb.utils"
 
-local antiddos = class("antiddos", plugin)
+local ddosguard = class("ddosguard", plugin)
 
 local ngx = ngx
 local ERR = ngx.ERR
@@ -14,22 +14,22 @@ local get_deny_status = utils.get_deny_status
 local get_security_mode = utils.get_security_mode
 local is_whitelisted = utils.is_whitelisted
 
-function antiddos:initialize(ctx)
-	plugin.initialize(self, "antiddos", ctx)
+function ddosguard:initialize(ctx)
+	plugin.initialize(self, "ddosguard", ctx)
 end
 
-function antiddos:access()
-	if self.variables["USE_ANTIDDOS"] ~= "yes" then
-		return self:ret(true, "antiddos not activated")
+function ddosguard:access()
+	if self.variables["USE_DDOSGUARD"] ~= "yes" then
+		return self:ret(true, "ddosguard not activated")
 	end
 	if is_whitelisted(self.ctx) then
 		return self:ret(true, "client is whitelisted")
 	end
 
 	local ip, server = self.ctx.bw.remote_addr, self.ctx.bw.server_name
-	local window = tonumber(self.variables["ANTIDDOS_WINDOW"])
+	local window = tonumber(self.variables["DDOSGUARD_WINDOW"])
 	local dict = self.datastore.dict
-	local prefix = "plugin_antiddos_" .. server
+	local prefix = "plugin_ddosguard_" .. server
 
 	-- ponytail: fixed window counted per instance, use Redis counters if one client is spread over several instances
 	local count, err = dict:incr(prefix .. "_ip_" .. ip, 1, 0, window)
@@ -37,15 +37,15 @@ function antiddos:access()
 		return self:ret(false, "can't count requests of IP " .. ip .. " : " .. err)
 	end
 
-	local ip_threshold = tonumber(self.variables["ANTIDDOS_IP_THRESHOLD"])
+	local ip_threshold = tonumber(self.variables["DDOSGUARD_IP_THRESHOLD"])
 	if count > ip_threshold then
 		if get_security_mode(self.ctx) == "block" then
 			local country = "local"
 			if self.ctx.bw.ip_is_global then
 				country = get_country(ip) or "unknown"
 			end
-			local ban_time = tonumber(self.variables["ANTIDDOS_BAN_TIME"])
-			local ok, ban_err = add_ban(ip, "antiddos", ban_time, server, country, "service")
+			local ban_time = tonumber(self.variables["DDOSGUARD_BAN_TIME"])
+			local ok, ban_err = add_ban(ip, "ddosguard", ban_time, server, country, "service")
 			if not ok then
 				self.logger:log(ERR, "can't ban IP " .. ip .. " : " .. ban_err)
 			end
@@ -57,7 +57,7 @@ function antiddos:access()
 		)
 	end
 
-	local service_threshold = tonumber(self.variables["ANTIDDOS_SERVICE_THRESHOLD"])
+	local service_threshold = tonumber(self.variables["DDOSGUARD_SERVICE_THRESHOLD"])
 	if service_threshold == 0 then
 		return self:ret(true, "attack mode disabled")
 	end
@@ -71,13 +71,13 @@ function antiddos:access()
 			self.logger:log(WARN, "attack mode started for " .. server .. " (" .. total .. " requests in " .. window .. "s)")
 		end
 		attack = true
-		local ok, set_err = dict:set(prefix .. "_attack", true, tonumber(self.variables["ANTIDDOS_ATTACK_DURATION"]))
+		local ok, set_err = dict:set(prefix .. "_attack", true, tonumber(self.variables["DDOSGUARD_ATTACK_DURATION"]))
 		if not ok then
 			self.logger:log(ERR, "can't save attack mode : " .. set_err)
 		end
 	end
 
-	local attack_threshold = tonumber(self.variables["ANTIDDOS_ATTACK_IP_THRESHOLD"])
+	local attack_threshold = tonumber(self.variables["DDOSGUARD_ATTACK_IP_THRESHOLD"])
 	if attack and count > attack_threshold then
 		return self:ret(
 			true,
@@ -88,4 +88,4 @@ function antiddos:access()
 	return self:ret(true, "request allowed")
 end
 
-return antiddos
+return ddosguard
