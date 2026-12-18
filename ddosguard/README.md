@@ -24,6 +24,20 @@ PLUGINS_ORDER_ACCESS: "ssl mtls whitelist ddosguard"
 
 If BunkerWeb is behind a CDN or load balancer, configure [real IP](https://docs.bunkerweb.io/latest/features/#real-ip) first. Otherwise all visitors share the proxy's IP, and the plugin bans the proxy.
 
+## Report
+
+The plugin page in the BunkerWeb web UI (**Plugins > DDoS Guard**) shows:
+
+| Counter                | Meaning                                          |
+| ---------------------- | ------------------------------------------------ |
+| Requests checked       | Requests counted by the plugin                   |
+| IPs banned             | IPs that crossed the per-IP threshold            |
+| Flood requests denied  | Requests above the per-IP threshold              |
+| Attacks detected       | Times attack mode started                        |
+| Limited in attack mode | Requests answered with HTTP 429 in attack mode   |
+
+Below them, a ranking of flooding IPs and a table of events: each IP that crossed the threshold and each start of attack mode, with the request count that triggered it. Banned IPs also appear on the **Bans** page with the reason `ddosguard`.
+
 ## Settings
 
 All settings can be set per service.

@@ -18,6 +18,18 @@ function ddosguard:initialize(ctx)
 	plugin.initialize(self, "ddosguard", ctx)
 end
 
+function ddosguard:event(event, ip, requests, window)
+	self:set_metric("tables", "events", {
+		date = ngx.time(),
+		id = self.ctx.bw.request_id,
+		event = event,
+		ip = ip,
+		requests = requests .. " in " .. window .. "s",
+		server_name = self.ctx.bw.server_name,
+		security_mode = get_security_mode(self.ctx),
+	})
+end
+
 function ddosguard:access()
 	if self.variables["USE_DDOSGUARD"] ~= "yes" then
 		return self:ret(true, "ddosguard not activated")
@@ -37,8 +49,15 @@ function ddosguard:access()
 		return self:ret(false, "can't count requests of IP " .. ip .. " : " .. err)
 	end
 
+	self:set_metric("counters", "requests", 1)
 	local ip_threshold = tonumber(self.variables["DDOSGUARD_IP_THRESHOLD"])
 	if count > ip_threshold then
+		self:set_metric("counters", "flood_denied", 1)
+		-- Once per window: in block mode the core ban stops the IP before this plugin runs again
+		if count == ip_threshold + 1 then
+			self:set_metric("counters", "ips_banned", 1)
+			self:event("ip flooding", ip, count, window)
+		end
 		if get_security_mode(self.ctx) == "block" then
 			local country = "local"
 			if self.ctx.bw.ip_is_global then
@@ -68,6 +87,8 @@ function ddosguard:access()
 	local attack = dict:get(prefix .. "_attack")
 	if total > service_threshold then
 		if not attack then
+			self:set_metric("counters", "attacks", 1)
+			self:event("attack mode started", "", total, window)
 			self.logger:log(WARN, "attack mode started for " .. server .. " (" .. total .. " requests in " .. window .. "s)")
 		end
 		attack = true
@@ -79,6 +100,7 @@ function ddosguard:access()
 
 	local attack_threshold = tonumber(self.variables["DDOSGUARD_ATTACK_IP_THRESHOLD"])
 	if attack and count > attack_threshold then
+		self:set_metric("counters", "attack_limited", 1)
 		return self:ret(
 			true,
 			"attack mode limit reached by IP " .. ip .. " (" .. count .. "/" .. attack_threshold .. " in " .. window .. "s)",

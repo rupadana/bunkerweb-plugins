@@ -43,7 +43,7 @@ services:
       USE_DDOSGUARD: "yes"
       DDOSGUARD_WINDOW: "5"
       DDOSGUARD_IP_THRESHOLD: "20"
-      DDOSGUARD_BAN_TIME: "8"
+      DDOSGUARD_BAN_TIME: "12"
       DDOSGUARD_SERVICE_THRESHOLD: "60"
       DDOSGUARD_ATTACK_IP_THRESHOLD: "5"
       DDOSGUARD_ATTACK_DURATION: "8"
@@ -90,7 +90,7 @@ sleep 6
 expect "ban outlives the counting window" 403 "$(hit 203.0.113.10 1)"
 expect "other IP is not affected" 200 "$(hit 203.0.113.11 1)"
 expect "whitelisted IP is never limited" 200 "$(hit 203.0.113.99 30)"
-sleep 6
+sleep 8
 expect "ban expires" 200 "$(hit 203.0.113.10 1)"
 expect "no attack mode: IP above the attack limit passes" 200 "$(hit 203.0.113.12 10)"
 sleep 6
@@ -99,4 +99,11 @@ expect "attack mode: normal visitor passes" 200 "$(hit 203.0.113.60 5)"
 expect "attack mode: IP above the attack limit gets 429" 429 "$(hit 203.0.113.60 1)"
 sleep 14
 expect "attack mode ends" 200 "$(hit 203.0.113.61 10)"
+sleep 5
+metrics="$(compose exec -T bw-scheduler python3 -c 'import urllib.request as u; print(u.urlopen(u.Request("http://bunkerweb:5000/metrics/ddosguard", headers={"Host": "bwapi"})).read().decode())')"
+for counter in requests ips_banned flood_denied attacks attack_limited; do
+	expect "metric $counter is reported" yes "$(grep -q "counter_$counter\"\?: *[1-9]" <<<"$metrics" && echo yes || echo "no: $metrics")"
+done
+expect "flooding IP is listed" yes "$(grep -q '"ip": *"203.0.113.10"' <<<"$metrics" && echo yes || echo no)"
+expect "attack start is listed" yes "$(grep -q '"event": *"attack mode started"' <<<"$metrics" && echo yes || echo no)"
 echo "✅ DDoS Guard tests OK on BunkerWeb $BW_TAG"
