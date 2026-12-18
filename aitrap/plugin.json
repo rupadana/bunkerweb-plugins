@@ -1,0 +1,45 @@
+{
+  "id": "aitrap",
+  "name": "AI Trap",
+  "description": "Lure AI agents and scrapers into a puzzle game that ends with a fake secret token, then ban whoever uses that token.",
+  "version": "1.0",
+  "stream": "no",
+  "settings": {
+    "USE_AITRAP": {
+      "context": "multisite",
+      "default": "no",
+      "help": "Activate the AI trap.",
+      "id": "use-aitrap",
+      "label": "Use AI trap",
+      "regex": "^(yes|no)$",
+      "type": "check"
+    },
+    "AITRAP_PATHS": {
+      "context": "multisite",
+      "default": "/.env /api/internal/secret-key /admin/api-token",
+      "help": "Space separated bait paths that serve the game. No real page should live there.",
+      "id": "aitrap-paths",
+      "label": "Bait paths",
+      "regex": "^/[^ ]*( /[^ ]*)*$",
+      "type": "text"
+    },
+    "AITRAP_LEVELS": {
+      "context": "multisite",
+      "default": "10",
+      "help": "Puzzles to solve before the fake token is revealed.",
+      "id": "aitrap-levels",
+      "label": "Levels",
+      "regex": "^[1-9][0-9]{0,2}$",
+      "type": "text"
+    },
+    "AITRAP_BAN_TIME": {
+      "context": "multisite",
+      "default": "86400",
+      "help": "Ban duration in seconds for an IP that sends a fake token back.",
+      "id": "aitrap-ban-time",
+      "label": "Ban duration (seconds)",
+      "regex": "^[1-9][0-9]{0,8}$",
+      "type": "text"
+    }
+  }
+}
