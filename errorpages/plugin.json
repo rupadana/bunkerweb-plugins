@@ -1,0 +1,128 @@
+{
+  "id": "errorpages",
+  "name": "Error Pages",
+  "description": "Custom HTML error pages (401, 403, 404, 500, 502...) set from the web UI.",
+  "version": "1.0",
+  "stream": "no",
+  "settings": {
+    "USE_ERRORPAGES": {
+      "context": "multisite",
+      "default": "no",
+      "help": "Serve the custom HTML pages set below instead of the default BunkerWeb error pages.",
+      "id": "use-errorpages",
+      "label": "Use custom error pages",
+      "regex": "^(yes|no)$",
+      "type": "check"
+    },
+    "ERRORPAGES_401_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 401 Unauthorized, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-401-html",
+      "label": "401 Unauthorized page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_403_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 403 Forbidden, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-403-html",
+      "label": "403 Forbidden page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_404_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 404 Not Found, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-404-html",
+      "label": "404 Not Found page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_405_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 405 Method Not Allowed, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-405-html",
+      "label": "405 Method Not Allowed page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_413_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 413 Request Entity Too Large, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-413-html",
+      "label": "413 Request Entity Too Large page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_429_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 429 Too Many Requests, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-429-html",
+      "label": "429 Too Many Requests page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_500_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 500 Internal Server Error, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-500-html",
+      "label": "500 Internal Server Error page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_501_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 501 Not Implemented, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-501-html",
+      "label": "501 Not Implemented page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_502_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 502 Bad Gateway, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-502-html",
+      "label": "502 Bad Gateway page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_503_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 503 Service Unavailable, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-503-html",
+      "label": "503 Service Unavailable page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    },
+    "ERRORPAGES_504_HTML": {
+      "context": "multisite",
+      "default": "",
+      "help": "HTML page for 504 Gateway Timeout, pasted or uploaded (plain HTML or base64). Empty keeps the default page. Scripts are blocked by the page's Content-Security-Policy.",
+      "id": "errorpages-504-html",
+      "label": "504 Gateway Timeout page",
+      "regex": "^[\\s\\S]{0,100000}$",
+      "type": "file",
+      "accept": ".html,.htm,.txt"
+    }
+  }
+}

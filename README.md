@@ -23,6 +23,7 @@ Each plugin is located in a subdirectory of this repository. A README file locat
 
 - [AI Trap](aitrap)
 - [DDoS Guard](ddosguard)
+- [Error Pages](errorpages)
 - [ClamAV](https://github.com/bunkerity/bunkerweb-plugins/tree/main/clamav)
 - [Coraza](https://github.com/bunkerity/bunkerweb-plugins/tree/main/coraza)
 - [Discord](https://github.com/bunkerity/bunkerweb-plugins/tree/main/discord)
