@@ -31,7 +31,7 @@ A code left empty keeps the default BunkerWeb page.
 
 A page is plain HTML or the same HTML base64-encoded, up to 100,000 characters. Code 400 is not covered: nginx can send it before the request is parsed.
 
-Only errors BunkerWeb itself produces or intercepts are replaced (`INTERCEPTED_ERROR_CODES`). For example, an upstream 404 reaches the visitor as-is unless 404 is intercepted.
+Errors returned by the application behind BunkerWeb are replaced too, including JSON answers such as a 401 from an API. The host of a request must be one of your services: the default server, which answers unknown hosts and bare IPs, keeps the default pages.
 
 ## Security
 
