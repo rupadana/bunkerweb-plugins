@@ -22,6 +22,7 @@ The installation of external plugins is covered in the [plugins section](https:/
 Each plugin is located in a subdirectory of this repository. A README file located in each subdirectory contains documentation about the plugin. Here is the list :
 
 - [AI Trap](aitrap)
+- [Attack Map](attackmap)
 - [DDoS Guard](ddosguard)
 - [Error Pages](errorpages)
 - [ClamAV](https://github.com/bunkerity/bunkerweb-plugins/tree/main/clamav)

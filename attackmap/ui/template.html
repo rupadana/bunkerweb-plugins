@@ -1,0 +1,332 @@
+<style>
+#attackmap-frame { container-type: inline-size; background: #08111f; border-radius: 8px; }
+#attackmap { background: #08111f; color: #dbe7f3; border: 1px solid #1d3350; border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding: 16px; font-size: 13px; color-scheme: dark; }
+#attackmap-frame.am-full { position: fixed; inset: 0; z-index: 99999; overflow: auto; border-radius: 0; }
+#attackmap header, #attackmap footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+#attackmap header { padding-bottom: 12px; order: -2; }
+#attackmap footer { padding-top: 12px; }
+#attackmap h2, #attackmap h3 { color: #fff; font-size: 13px; font-weight: 600; margin: 0 0 8px; }
+#attackmap h2 { font-size: 16px; margin: 0; }
+#attackmap .am-status { color: #9fb4ca; }
+#attackmap .am-status[data-state="error"] { color: #ffb4a8; }
+#attackmap button { margin-left: auto; min-height: 32px; padding: 0 12px; background: #13243b; color: #fff; border: 1px solid #35557c; border-radius: 6px; }
+#attackmap button:hover { background: #1c3454; }
+#attackmap button:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+#attackmap .am-side { min-height: 0; max-height: 420px; overflow: auto; margin-top: 20px; padding-right: 12px; scrollbar-width: thin; }
+#attackmap .am-side section + section { margin-top: 20px; }
+#attackmap .am-map { position: relative; min-width: 0; min-height: 0; order: -1; grid-column: 1 / -1; aspect-ratio: 2.5; }
+#attackmap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#attackmap ol, #attackmap ul { list-style: none; margin: 0; padding: 0; }
+#attackmap .am-rank li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; margin-bottom: 8px; }
+#attackmap .am-rank span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#attackmap .am-rank i { grid-column: 1 / -1; height: 3px; background: #ff5d5d; border-radius: 2px; }
+#attackmap .am-feed li { padding: 8px 0; border-bottom: 1px solid #17293f; overflow-wrap: anywhere; }
+#attackmap .am-feed small { color: #9fb4ca; display: block; font-size: 12px; }
+#attackmap .am-chart { display: flex; align-items: flex-end; gap: 1px; height: 80px; border-bottom: 1px solid #35557c; }
+#attackmap .am-chart i { flex: 1; background: #4db6ff; }
+#attackmap .am-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+#attackmap .am-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+/* Wide or full screen: map in the middle, lists on both sides */
+@container (min-width: 1200px) {
+  #attackmap { grid-template-columns: 240px minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr) auto; height: max(560px, calc(100vh - 260px)); }
+  #attackmap-frame.am-full #attackmap { height: 100vh; border: 0; }
+  #attackmap .am-map, #attackmap header { order: 0; }
+  #attackmap .am-map { grid-column: auto; aspect-ratio: auto; }
+  #attackmap .am-side { max-height: none; margin-top: 0; }
+}
+@container (max-width: 640px) {
+  #attackmap { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+<div id="attackmap-frame">
+<div id="attackmap">
+  <header>
+    <h2>Blocked requests</h2>
+    <span class="am-status" role="status">Loading map</span>
+    <button type="button">Full screen</button>
+  </header>
+  <div class="am-side">
+    <section><h3>Top origins</h3><ol class="am-rank" data-rank="country"></ol></section>
+    <section><h3>Top IPs</h3><ol class="am-rank" data-rank="ip"></ol></section>
+    <section><h3>Top targeted services</h3><ol class="am-rank" data-rank="server_name"></ol></section>
+  </div>
+  <div class="am-map"><canvas role="img" aria-label="World map of blocked requests by country of origin. The lists beside it hold the same data."></canvas></div>
+  <div class="am-side">
+    <section><h3>Blocks per minute, last hour</h3><div class="am-chart" role="img"></div></section>
+    <section><h3>Latest blocks</h3><ul class="am-feed"></ul></section>
+  </div>
+  <footer><span>Circle: country of origin, larger with more blocks. Moving line: one blocked request heading to your server.</span><span class="am-legend"></span></footer>
+</div>
+</div>
+<script nonce="{{ script_nonce }}" src="{{ url_for('static', filename='libs/topojson-client/topojson-client.min.js') }}"></script>
+<script nonce="{{ script_nonce }}">
+(() => {
+  const initial = {{ pre_render.get("data", {}) | tojson }};
+  const MAP_URL = {{ url_for("static", filename="json/countries.topojson") | tojson }};
+  const CSRF = {{ csrf_token() | tojson }};
+  const POLL = 5000, FLIGHT = 2600, FADE = 1200, MAX_ARCS = 40, LAT_MAX = 84, LAT_MIN = -57;
+  const COLORS = { modsecurity: "#ffc53d", ddosguard: "#ff5d5d", aitrap: "#ff7ad9", "bad behavior": "#ff9447", limit: "#4dd8e6", blacklist: "#b79bff" };
+  const OTHER = "#c3d0de";
+
+  const root = document.getElementById("attackmap");
+  const $ = (selector) => root.querySelector(selector);
+  const canvas = $("canvas"), ctx = canvas.getContext("2d"), base = document.createElement("canvas");
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const names = new Intl.DisplayNames(["en"], { type: "region" });
+  const target = initial.target || [115.22, -8.65];
+  const seen = new Set(), centers = {};
+  let countries = [], attacks = [], arcs = [], counts = {}, view = {}, frame = 0;
+
+  const color = (reason) => COLORS[reason] || OTHER;
+  const place = (code) => (/^[A-Z]{2}$/.test(code) ? names.of(code) : "Unknown location");
+  const project = ([lon, lat]) => [view.x + (lon + 180) * view.k, view.y + (LAT_MAX - lat) * view.k];
+  // Everything from a report is attacker-controlled: it only ever goes through textContent
+  const el = (tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+
+  // Centre of the largest polygon, so overseas territories do not pull a country into the sea
+  function center(polygons) {
+    let best = 0, point = null;
+    for (const [ring] of polygons) {
+      let area = 0, x = 0, y = 0;
+      for (let i = 0; i < ring.length - 1; i++) {
+        const cross = ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
+        area += cross;
+        x += (ring[i][0] + ring[i + 1][0]) * cross;
+        y += (ring[i][1] + ring[i + 1][1]) * cross;
+      }
+      if (Math.abs(area) > best) {
+        best = Math.abs(area);
+        point = [x / (3 * area), y / (3 * area)];
+      }
+    }
+    return point;
+  }
+
+  function resize() {
+    const { clientWidth: w, clientHeight: h } = canvas, dpr = devicePixelRatio || 1;
+    if (!w || !h) return;
+    canvas.width = base.width = w * dpr;
+    canvas.height = base.height = h * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const k = Math.min(w / 360, h / (LAT_MAX - LAT_MIN));
+    view = { w, h, k, x: (w - 360 * k) / 2, y: (h - (LAT_MAX - LAT_MIN) * k) / 2 };
+    const b = base.getContext("2d");
+    b.setTransform(dpr, 0, 0, dpr, 0, 0);
+    b.beginPath();
+    b.rect(view.x, view.y, 360 * k, (LAT_MAX - LAT_MIN) * k);
+    b.clip();
+    b.beginPath();
+    for (const { polygons } of countries)
+      for (const polygon of polygons)
+        for (const ring of polygon) {
+          ring.forEach((p, i) => b[i ? "lineTo" : "moveTo"](...project(p)));
+          b.closePath();
+        }
+    b.fillStyle = "#183350";
+    b.fill("evenodd");
+    b.strokeStyle = "#3d6a94";
+    b.lineWidth = 0.6;
+    b.stroke();
+    redraw();
+  }
+
+  function label(text, x, y) {
+    ctx.font = "600 12px system-ui, sans-serif";
+    const width = ctx.measureText(text).width, left = Math.max(2, Math.min(view.w - width - 2, x - width / 2));
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#08111f";
+    ctx.strokeText(text, left, y);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(text, left, y);
+  }
+
+  function draw(now) {
+    frame = 0;
+    ctx.clearRect(0, 0, view.w, view.h);
+    ctx.drawImage(base, 0, 0, view.w, view.h);
+    const max = Math.max(1, ...Object.values(counts));
+    for (const [code, count] of Object.entries(counts)) {
+      if (!centers[code]) continue;
+      const [x, y] = project(centers[code]);
+      ctx.beginPath();
+      ctx.arc(x, y, 3 + 11 * Math.sqrt(count / max), 0, 7);
+      ctx.fillStyle = "rgba(255, 93, 93, .35)";
+      ctx.fill();
+      ctx.strokeStyle = "#ff8d8d";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    const [tx, ty] = project(target), labels = [];
+    arcs = arcs.filter((arc) => now < arc.start + FLIGHT + FADE);
+    for (const arc of arcs) {
+      if (now < arc.start) continue;
+      const [x, y] = project(arc.from), t = Math.min(1, (now - arc.start) / FLIGHT);
+      const cx = (x + tx) / 2, cy = Math.min(y, ty) - Math.hypot(tx - x, ty - y) * 0.22;
+      const fade = Math.max(0, (now - arc.start - FLIGHT) / FADE);
+      ctx.globalAlpha = 1 - fade;
+      // Pulse where the attack leaves from, with the country name
+      const pulse = ((now - arc.start) % 900) / 900;
+      ctx.beginPath();
+      ctx.arc(x, y, 4 + 16 * pulse, 0, 7);
+      ctx.strokeStyle = arc.color;
+      ctx.lineWidth = 2 * (1 - pulse) + 0.2;
+      ctx.stroke();
+      if (!labels.some((other) => Math.abs(other.x - x) < 90 && Math.abs(other.y - y) < 16)) labels.push({ x, y, text: arc.name });
+      ctx.strokeStyle = ctx.fillStyle = arc.color;
+      ctx.lineWidth = 2.2;
+      // First part of a quadratic curve, cut at t
+      const mx = x + (cx - x) * t, my = y + (cy - y) * t;
+      const hx = mx + (cx + (tx - cx) * t - mx) * t, hy = my + (cy + (ty - cy) * t - my) * t;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(mx, my, hx, hy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(hx, hy, t < 1 ? 4 : 4 + 24 * fade, 0, 7);
+      t < 1 ? ctx.fill() : ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.beginPath();
+    ctx.arc(tx, ty, 4, 0, 7);
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+    label("Your server", tx, ty + 20);
+    for (const { x, y, text } of labels) label(text, x, y - 20);
+    if (arcs.length) redraw();
+  }
+  function redraw() {
+    if (!frame && view.k) frame = requestAnimationFrame(draw);
+  }
+
+  function rank(field) {
+    const totals = {};
+    for (const attack of attacks) totals[attack[field]] = (totals[attack[field]] || 0) + 1;
+    const top = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 6);
+    $(`[data-rank="${field}"]`).replaceChildren(
+      ...top.map(([key, count]) => {
+        const li = el("li"), bar = el("i");
+        bar.style.width = `${(100 * count) / top[0][1]}%`;
+        li.append(el("span", field === "country" ? place(key) : key), el("span", count), bar);
+        return li;
+      }),
+      ...(top.length ? [] : [el("li", "No blocked requests yet")]),
+    );
+    return totals;
+  }
+
+  function update(list) {
+    const fresh = list.filter((attack) => !seen.has(attack.id));
+    seen.clear();
+    list.forEach((attack) => seen.add(attack.id));
+    attacks = list;
+    counts = rank("country");
+    rank("ip");
+    rank("server_name");
+
+    $(".am-feed").replaceChildren(
+      ...attacks.slice(0, 40).map((attack) => {
+        const li = el("li"), dot = el("span", undefined, "am-dot");
+        dot.style.background = color(attack.reason);
+        li.append(
+          dot,
+          `${attack.reason} · ${place(attack.country)}`,
+          el("small", `${new Date(attack.date * 1000).toLocaleTimeString()} · ${attack.ip} → ${attack.server_name}`),
+          el("small", `${attack.method} ${attack.url}`),
+        );
+        return li;
+      }),
+    );
+
+    const minutes = Array(60).fill(0), nowSeconds = Date.now() / 1000;
+    for (const attack of attacks) {
+      const ago = Math.max(0, Math.floor((nowSeconds - attack.date) / 60));
+      if (ago < 60) minutes[59 - ago]++;
+    }
+    const peak = Math.max(...minutes);
+    $(".am-chart").setAttribute("aria-label", `Peak of ${peak} blocks in one minute over the last hour`);
+    $(".am-chart").replaceChildren(
+      ...minutes.map((count) => {
+        const bar = el("i");
+        bar.style.height = peak ? `${(100 * count) / peak}%` : "0";
+        return bar;
+      }),
+    );
+
+    const known = [...new Set(attacks.map((attack) => attack.reason))].sort();
+    $(".am-legend").replaceChildren(
+      ...known.map((reason) => {
+        const item = el("span"), dot = el("span", undefined, "am-dot");
+        dot.style.background = color(reason);
+        item.append(dot, reason);
+        return item;
+      }),
+    );
+
+    // ponytail: at most MAX_ARCS arcs per refresh, a flood would otherwise freeze the tab. Lists count all of them.
+    if (!still.matches && !document.hidden) {
+      const flying = fresh.filter((attack) => centers[attack.country]).slice(0, MAX_ARCS).reverse(), now = performance.now();
+      flying.forEach((attack, i) =>
+        arcs.push({ from: centers[attack.country], name: place(attack.country), color: color(attack.reason), start: now + (i * (POLL - 500)) / flying.length }),
+      );
+    }
+    redraw();
+  }
+
+  function status(text, error) {
+    $(".am-status").textContent = text;
+    $(".am-status").dataset.state = error ? "error" : "ok";
+  }
+  const live = () => status(`Latest ${attacks.length} blocks, updated ${new Date().toLocaleTimeString()}. Origins are placed per country.`);
+
+  async function poll() {
+    try {
+      const response = await fetch(location.pathname, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" });
+      if (response.status === 403) return status("Live updates need an administrator account. Reload the page to refresh.", true);
+      if (new URL(response.url).pathname.endsWith("/login")) return status("Your session has expired. Reload the page to sign in.", true);
+      if (!response.ok) throw new Error(response.status);
+      update((await response.json()).data.attacks);
+      live();
+    } catch (error) {
+      status("Could not refresh the map, retrying.", true);
+    }
+    setTimeout(poll, POLL);
+  }
+
+  // The map fills the window by itself, so the button also works where the browser refuses full screen
+  const frameBox = root.parentElement;
+  function full(on) {
+    frameBox.classList.toggle("am-full", on);
+    $("button").textContent = on ? "Exit full screen" : "Full screen";
+  }
+  $("button").addEventListener("click", () => {
+    const on = !frameBox.classList.contains("am-full");
+    full(on);
+    if (on) frameBox.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen();
+  });
+  document.addEventListener("fullscreenchange", () => document.fullscreenElement || full(false));
+  document.addEventListener("keydown", (event) => event.key === "Escape" && full(false));
+
+  fetch(MAP_URL)
+    .then((response) => response.json())
+    .then((world) => {
+      countries = topojson.feature(world, world.objects.countries).features.filter((f) => f.geometry).map((f) => ({
+        code: f.properties.ISO_A2,
+        polygons: f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates,
+      }));
+      for (const country of countries) centers[country.code] = center(country.polygons);
+    })
+    .catch(() => {})
+    .finally(() => {
+      new ResizeObserver(resize).observe(canvas);
+      update(initial.attacks || []);
+      countries.length ? live() : status("The world map could not be loaded. The lists still work.", true);
+      setTimeout(poll, POLL);
+    });
+})();
+</script>

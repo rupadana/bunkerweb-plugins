@@ -1,0 +1,27 @@
+{
+  "id": "attackmap",
+  "name": "Attack Map",
+  "description": "Live world map of the requests blocked by BunkerWeb.",
+  "version": "1.0",
+  "stream": "no",
+  "settings": {
+    "USE_ATTACKMAP": {
+      "context": "global",
+      "default": "no",
+      "help": "Activate the attack map page in the web UI.",
+      "id": "use-attackmap",
+      "label": "Use attack map",
+      "regex": "^(yes|no)$",
+      "type": "check"
+    },
+    "ATTACKMAP_TARGET": {
+      "context": "global",
+      "default": "-8.65,115.22",
+      "help": "Location of your servers as latitude,longitude. Every arc on the map ends there.",
+      "id": "attackmap-target",
+      "label": "Server location (latitude,longitude)",
+      "regex": "^-?([0-8]?[0-9](\\.[0-9]+)?|90(\\.0+)?),-?((1[0-7][0-9]|[0-9]?[0-9])(\\.[0-9]+)?|180(\\.0+)?)$",
+      "type": "text"
+    }
+  }
+}
