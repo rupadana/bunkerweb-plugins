@@ -4,7 +4,8 @@ Live world map of the requests BunkerWeb blocked, on a page of the web UI (**Plu
 
 - An arc flies from the country of origin to your server for each new block, coloured by the plugin that blocked it.
 - Circles grow with the number of blocks per country.
-- Lists show the top countries, IPs and targeted services, blocks per minute over the last hour, and the latest blocks with their URL.
+- Lists show the top countries, IPs and targeted services, blocks over time, and the latest blocks with their URL.
+- **Period** sets what the circles, lists and chart count: the last 15 minutes, hour, 6 hours, 24 hours (default), 7 days or 30 days. Each browser remembers its choice.
 - The page refreshes every 5 seconds. **Full screen** suits a wall display.
 
 Tested with BunkerWeb 1.6.20, with and without Redis.
@@ -55,7 +56,8 @@ map.example.com_ATTACKMAP_PASSWORD: "a long random password"
 
 - Positions are per country, not per city: that is the precision of the GeoIP database BunkerWeb ships with. VPNs and proxies show the country of their exit.
 - Private and unknown IPs are listed but not drawn.
-- The page works on the latest 500 blocks, and draws at most 40 arcs per refresh.
+- A period can only count the blocks BunkerWeb still holds. The page shows the date of the oldest one it counted. By default that is 1,000 per worker, kept in memory (`METRICS_MAX_BLOCKED_REQUESTS`), or 10,000 with Redis (`METRICS_MAX_BLOCKED_REQUESTS_REDIS`). The web UI page counts at most 10,000. The page outside the web UI always counts from memory, even with Redis.
+- At most 40 arcs are drawn per refresh.
 - Requests that `SECURITY_MODE=detect` only logged are left out, since they were not blocked.
 - Live refresh needs an administrator account. Other users see the state at page load.
 

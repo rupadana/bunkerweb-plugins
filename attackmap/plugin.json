@@ -2,7 +2,7 @@
   "id": "attackmap",
   "name": "Attack Map",
   "description": "Live world map of the requests blocked by BunkerWeb.",
-  "version": "1.1",
+  "version": "1.2",
   "stream": "no",
   "settings": {
     "USE_ATTACKMAP": {

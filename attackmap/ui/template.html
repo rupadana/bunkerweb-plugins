@@ -10,9 +10,10 @@
 #attackmap h2 { font-size: 16px; margin: 0; }
 #attackmap .am-status { color: #9fb4ca; }
 #attackmap .am-status[data-state="error"] { color: #ffb4a8; }
-#attackmap button { margin-left: auto; min-height: 32px; padding: 0 12px; background: #13243b; color: #fff; border: 1px solid #35557c; border-radius: 6px; }
-#attackmap button:hover { background: #1c3454; }
-#attackmap button:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
+#attackmap button, #attackmap select { min-height: 32px; padding: 0 12px; background: #13243b; color: #fff; border: 1px solid #35557c; border-radius: 6px; }
+#attackmap label { margin-left: auto; display: flex; align-items: center; gap: 8px; color: #dbe7f3; }
+#attackmap button:hover, #attackmap select:hover { background: #1c3454; }
+#attackmap button:focus-visible, #attackmap select:focus-visible { outline: 2px solid #7cc4ff; outline-offset: 2px; }
 #attackmap .am-side { min-height: 0; max-height: 420px; overflow: auto; margin-top: 20px; padding-right: 12px; scrollbar-width: thin; }
 #attackmap .am-side section + section { margin-top: 20px; }
 #attackmap .am-map { position: relative; min-width: 0; min-height: 0; order: -1; grid-column: 1 / -1; aspect-ratio: 2.5; }
@@ -44,6 +45,16 @@
   <header>
     <h2>Blocked requests</h2>
     <span class="am-status" role="status">Loading map</span>
+    <label>Period
+      <select>
+        <option value="15">Last 15 minutes</option>
+        <option value="60">Last hour</option>
+        <option value="360">Last 6 hours</option>
+        <option value="1440" selected>Last 24 hours</option>
+        <option value="10080">Last 7 days</option>
+        <option value="43200">Last 30 days</option>
+      </select>
+    </label>
     <button type="button">Full screen</button>
   </header>
   <div class="am-side">
@@ -53,7 +64,7 @@
   </div>
   <div class="am-map"><canvas role="img" aria-label="World map of blocked requests by country of origin. The lists beside it hold the same data."></canvas></div>
   <div class="am-side">
-    <section><h3>Blocks per minute, last hour</h3><div class="am-chart" role="img"></div></section>
+    <section><h3 class="am-chart-title">Blocks over time</h3><div class="am-chart" role="img"></div></section>
     <section><h3>Latest blocks</h3><ul class="am-feed"></ul></section>
   </div>
   <footer><span>Circle: country of origin, larger with more blocks. Moving line: one blocked request heading to your server.</span><span class="am-legend"></span></footer>
@@ -76,7 +87,7 @@
   const names = new Intl.DisplayNames(["en"], { type: "region" });
   const target = initial.target || [115.22, -8.65];
   const seen = new Set(), centers = {};
-  let countries = [], attacks = [], arcs = [], counts = {}, view = {}, frame = 0;
+  let countries = [], stats = {}, arcs = [], counts = {}, view = {}, frame = 0, timer = 0, request = 0;
 
   const color = (reason) => COLORS[reason] || OTHER;
   const place = (code) => (/^[A-Z]{2}$/.test(code) ? names.of(code) : "Unknown location");
@@ -205,8 +216,7 @@
   }
 
   function rank(field) {
-    const totals = {};
-    for (const attack of attacks) totals[attack[field]] = (totals[attack[field]] || 0) + 1;
+    const totals = stats.top[field];
     const top = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, 6);
     $(`[data-rank="${field}"]`).replaceChildren(
       ...top.map(([key, count]) => {
@@ -215,16 +225,28 @@
         li.append(el("span", field === "country" ? place(key) : key), el("span", count), bar);
         return li;
       }),
-      ...(top.length ? [] : [el("li", "No blocked requests yet")]),
+      ...(top.length ? [] : [el("li", "No blocked requests in this period")]),
     );
     return totals;
   }
 
-  function update(list) {
-    const fresh = list.filter((attack) => !seen.has(attack.id));
+  function span(minutes) {
+    const [value, unit] = minutes < 60 ? [minutes, "minute"] : minutes < 1440 ? [minutes / 60, "hour"] : [minutes / 1440, "day"];
+    return value === 1 ? unit : `${value} ${unit}s`;
+  }
+  // The date is only useful once the time alone is ambiguous
+  const when = (seconds) => {
+    const date = new Date(seconds * 1000);
+    return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString() : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  };
+
+  function update(data) {
+    // Blocks that only appear because the period changed are not new, they get no arc
+    const changed = stats.range && stats.range !== data.range;
+    const attacks = data.attacks, fresh = changed ? [] : attacks.filter((attack) => !seen.has(attack.id));
     seen.clear();
-    list.forEach((attack) => seen.add(attack.id));
-    attacks = list;
+    attacks.forEach((attack) => seen.add(attack.id));
+    stats = data;
     counts = rank("country");
     rank("ip");
     rank("server_name");
@@ -236,29 +258,25 @@
         li.append(
           dot,
           `${attack.reason} · ${place(attack.country)}`,
-          el("small", `${new Date(attack.date * 1000).toLocaleTimeString()} · ${attack.ip} → ${attack.server_name}`),
+          el("small", `${when(attack.date)} · ${attack.ip} → ${attack.server_name}`),
           el("small", `${attack.method} ${attack.url}`),
         );
         return li;
       }),
     );
 
-    const minutes = Array(60).fill(0), nowSeconds = Date.now() / 1000;
-    for (const attack of attacks) {
-      const ago = Math.max(0, Math.floor((nowSeconds - attack.date) / 60));
-      if (ago < 60) minutes[59 - ago]++;
-    }
-    const peak = Math.max(...minutes);
-    $(".am-chart").setAttribute("aria-label", `Peak of ${peak} blocks in one minute over the last hour`);
+    const step = span(data.range / data.bars.length), peak = Math.max(...data.bars);
+    $(".am-chart-title").textContent = `Blocks per ${step}`;
+    $(".am-chart").setAttribute("aria-label", `Peak of ${peak} blocks per ${step} over the last ${span(data.range)}`);
     $(".am-chart").replaceChildren(
-      ...minutes.map((count) => {
+      ...data.bars.map((count) => {
         const bar = el("i");
         bar.style.height = peak ? `${(100 * count) / peak}%` : "0";
         return bar;
       }),
     );
 
-    const known = [...new Set(attacks.map((attack) => attack.reason))].sort();
+    const known = Object.keys(data.top.reason).sort();
     $(".am-legend").replaceChildren(
       ...known.map((reason) => {
         const item = el("span"), dot = el("span", undefined, "am-dot");
@@ -282,23 +300,44 @@
     $(".am-status").textContent = text;
     $(".am-status").dataset.state = error ? "error" : "ok";
   }
-  const live = () => status(`Latest ${attacks.length} blocks, updated ${new Date().toLocaleTimeString()}. Origins are placed per country.`);
+  const live = () => status(`${stats.total.toLocaleString()} blocks${stats.total ? `, oldest ${when(stats.oldest)}` : ""}. Updated ${new Date().toLocaleTimeString()}.`);
 
   async function poll() {
+    clearTimeout(timer);
+    // An answer that arrives after the period changed again is dropped
+    const current = ++request, query = `?range=${select.value}`;
     try {
-      const response = await (initial.live ? fetch(initial.live) : fetch(location.pathname, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" }));
+      const response = await (initial.live ? fetch(initial.live + query) : fetch(location.pathname + query, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" }));
+      if (current !== request) return;
       if (response.status === 401) return status("The login has changed. Reload the page to sign in.", true);
       if (response.status === 403 && initial.live) return status("Access was blocked by BunkerWeb. Reload the page to check.", true);
       if (response.status === 403) return status("Live updates need an administrator account. Reload the page to refresh.", true);
       if (new URL(response.url).pathname.endsWith("/login")) return status("Your session has expired. Reload the page to sign in.", true);
       if (!response.ok) throw new Error(response.status);
-      update((await response.json()).data.attacks);
+      const { data } = await response.json();
+      if (current !== request) return;
+      update(data);
       live();
     } catch (error) {
+      if (current !== request) return;
       status("Could not refresh the map, retrying.", true);
     }
-    setTimeout(poll, POLL);
+    timer = setTimeout(poll, POLL);
   }
+
+  // Remembered per browser, so a wall display keeps its period after a reload
+  const select = $("select"), KEY = "attackmap-range";
+  try {
+    const saved = localStorage.getItem(KEY);
+    if ([...select.options].some((option) => option.value === saved)) select.value = saved;
+  } catch {}
+  select.addEventListener("change", () => {
+    try {
+      localStorage.setItem(KEY, select.value);
+    } catch {}
+    status("Loading the period");
+    poll();
+  });
 
   // The map fills the window by itself, so the button also works where the browser refuses full screen
   const frameBox = root.parentElement;
@@ -327,9 +366,12 @@
     .catch(() => {})
     .finally(() => {
       new ResizeObserver(resize).observe(canvas);
-      update(initial.attacks || []);
-      countries.length ? live() : status("The world map could not be loaded. The lists still work.", true);
-      setTimeout(poll, POLL);
+      if (initial.top) {
+        update(initial);
+        live();
+      }
+      if (!countries.length) status("The world map could not be loaded. The lists still work.", true);
+      timer = setTimeout(poll, +select.value === initial.range ? POLL : 0);
     });
 })();
 </script>

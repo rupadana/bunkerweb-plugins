@@ -100,6 +100,7 @@ done
 sleep 12
 [ -n "${DEMO:-}" ] && { echo "Site: http://localhost:$PORT, UI: $UI/plugins/attackmap"; exit 0; }
 
+expect "every period counts the same on both pages" yes "$(python3 .tests/attackmap/check.py "$(compose ps -q bunkerweb)" 2>&1)"
 expect "attack from the US is blocked" 403 "$(attack 8.8.4.4)"
 expect "attack from Russia is blocked" 403 "$(attack 77.88.8.8 '/?q=</script><script>alert(1)</script>')"
 sleep 7
@@ -113,8 +114,9 @@ expect "attack URL cannot inject a script" no "$(has '<script>alert(1)' "$page")
 csrf="$(grep -o 'const CSRF = "[^"]*"' <<<"$page" | cut -d'"' -f2)"
 expect "attack from China is blocked" 403 "$(attack 114.114.114.114)"
 sleep 7
-live="$(ui -X POST -H "X-CSRFToken: $csrf" -H 'Content-Type: application/json' -d '{}' "$UI/plugins/attackmap")"
+live="$(ui -X POST -H "X-CSRFToken: $csrf" -H 'Content-Type: application/json' -d '{}' "$UI/plugins/attackmap?range=15")"
 expect "live refresh returns the new block" yes "$(has '114.114.114.114' "$live")"
+expect "live refresh uses the chosen period" 15 "$(python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["range"])' <<<"$live")"
 good="noc:$MAP_PASSWORD"
 for path in / /attackmap-assets/data /attackmap-assets/topojson.js /attackmap-assets/world.json; do
 	expect "public $path needs a login" 401 "$(code "$path")"
@@ -130,6 +132,7 @@ expect "public page holds the attacks" yes "$(has '"country":"RU"' "$page")"
 expect "public page is fully rendered" no "$(has '{{' "$page")"
 expect "attack URL cannot inject a script in the public page" no "$(has '<script>alert(1)' "$page")"
 expect "public data is valid JSON with the attacks" yes "$(map /attackmap-assets/data -u "$good" | python3 -c 'import json, sys; print("yes" if any(a["ip"] == "114.114.114.114" for a in json.load(sys.stdin)["data"]["attacks"]) else "no")')"
+expect "public data uses the chosen period" 60 "$(map '/attackmap-assets/data?range=60' -u "$good" | python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["range"])')"
 expect "other services do not serve the map" no "$(has attackmap "$(curl -s -u "$good" -H 'Host: www.example.com' "http://localhost:$PORT/attackmap-assets/data")")"
 expect "UI page needs a login" 302 "$(curl -s -o /dev/null -w '%{http_code}' "$UI/plugins/attackmap")"
 echo "✅ Attack Map tests OK on BunkerWeb $BW_TAG"

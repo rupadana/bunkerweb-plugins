@@ -13,7 +13,12 @@ local sha1 = ngx.sha1_bin
 local ROOT = "/etc/bunkerweb/plugins/attackmap/"
 local ASSETS = { ["topojson.js"] = "application/javascript", ["world.json"] = "application/json" }
 local FIELDS = { "id", "date", "ip", "country", "server_name", "method", "url", "status", "reason" }
-local MAX_REPORTS = 500
+local COUNTED = { "country", "ip", "server_name", "reason" }
+-- Selectable period: minutes per bar of the chart. ui/actions.py has the same table.
+local RANGES = { [15] = 1, [60] = 1, [360] = 10, [1440] = 30, [10080] = 180, [43200] = 1440 }
+local DEFAULT_RANGE = 1440
+local MAX_LATEST = 100
+local MAX_RANK = 250
 
 function attackmap:initialize(ctx)
 	plugin.initialize(self, "attackmap", ctx)
@@ -32,32 +37,86 @@ function attackmap:authorized()
 	return given ~= nil and sha1(given) == sha1(user .. ":" .. password)
 end
 
+local function date(report)
+	return tonumber(report.date) or 0
+end
+
+local function text(report, field)
+	return tostring(report[field] or ""):sub(1, 200)
+end
+
+-- The most frequent values of a field, with their count
+local function top(reports, field)
+	local counts, values, result = {}, {}, {}
+	for _, report in ipairs(reports) do
+		local value = text(report, field)
+		if not counts[value] then
+			counts[value] = 0
+			values[#values + 1] = value
+		end
+		counts[value] = counts[value] + 1
+	end
+	table.sort(values, function(a, b)
+		return counts[a] > counts[b]
+	end)
+	for i = 1, math.min(#values, MAX_RANK) do
+		result[values[i]] = counts[values[i]]
+	end
+	return result
+end
+
 -- Same shape as the web UI action, so both pages share one script
-function attackmap:attacks()
+function attackmap:statistics(period)
+	period = tonumber(period)
+	if not period or not RANGES[period] then
+		period = DEFAULT_RANGE
+	end
+	local now = ngx.now()
 	local reports = {}
 	local store = datastore:new(ngx.shared.metrics_datastore)
 	for _, key in ipairs(store:keys()) do
 		if key:match("^requests_%d+$") then
 			local ok, list = pcall(cjson.decode, (store:get(key)))
 			for _, report in ipairs(ok and type(list) == "table" and list or {}) do
-				if report.security_mode ~= "detect" then
+				if report.security_mode ~= "detect" and date(report) >= now - period * 60 then
 					reports[#reports + 1] = report
 				end
 			end
 		end
 	end
 	table.sort(reports, function(a, b)
-		return (tonumber(a.date) or 0) > (tonumber(b.date) or 0)
+		return date(a) > date(b)
 	end)
-	local attacks = setmetatable({}, cjson.array_mt)
-	for i = 1, math.min(#reports, MAX_REPORTS) do
-		local attack = {}
-		for _, field in ipairs(FIELDS) do
-			attack[field] = tostring(reports[i][field] or ""):sub(1, 200)
-		end
-		attacks[i] = attack
+
+	local step, bars = RANGES[period] * 60, {}
+	local count = period / RANGES[period]
+	for i = 1, count do
+		bars[i] = 0
 	end
-	return attacks
+	for _, report in ipairs(reports) do
+		local i = count - math.min(count - 1, math.max(0, math.floor((now - date(report)) / step)))
+		bars[i] = bars[i] + 1
+	end
+
+	local attacks = setmetatable({}, cjson.array_mt)
+	for i = 1, math.min(#reports, MAX_LATEST) do
+		attacks[i] = {}
+		for _, field in ipairs(FIELDS) do
+			attacks[i][field] = text(reports[i], field)
+		end
+	end
+	local tops = {}
+	for _, field in ipairs(COUNTED) do
+		tops[field] = top(reports, field)
+	end
+	return {
+		range = period,
+		total = #reports,
+		oldest = reports[1] and date(reports[#reports]) or 0,
+		bars = bars,
+		top = tops,
+		attacks = attacks,
+	}
 end
 
 local function read(name)
@@ -70,11 +129,10 @@ end
 -- ponytail: fills the few Jinja expressions of the web UI template, the test fails if a new one is added there only
 function attackmap:page()
 	local lat, lon = (self.variables["ATTACKMAP_TARGET"] or ""):match("^([^,]+),([^,]+)$")
-	local initial = cjson.encode({
-		attacks = self:attacks(),
-		target = { tonumber(lon) or 0, tonumber(lat) or 0 },
-		live = "/attackmap-assets/data",
-	})
+	local data = self:statistics()
+	data.target = { tonumber(lon) or 0, tonumber(lat) or 0 }
+	data.live = "/attackmap-assets/data"
+	local initial = cjson.encode(data)
 	local nonce = utils.rand(32)
 	local values = {
 		script_nonce = nonce,
@@ -109,7 +167,7 @@ function attackmap:serve(part)
 	if part == "data" then
 		content_type = "application/json"
 		build = function()
-			return cjson.encode({ data = { attacks = self:attacks() } })
+			return cjson.encode({ data = self:statistics(ngx.var.arg_range) })
 		end
 	elseif ASSETS[part] then
 		content_type = ASSETS[part]
