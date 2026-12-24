@@ -1,6 +1,7 @@
 <style>
 #attackmap-frame { container-type: inline-size; background: #08111f; border-radius: 8px; }
 #attackmap { background: #08111f; color: #dbe7f3; border: 1px solid #1d3350; border-radius: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 24px; padding: 16px; font-size: 13px; color-scheme: dark; }
+.am-public #attackmap-frame { border-radius: 0; min-height: 100vh; }
 #attackmap-frame.am-full { position: fixed; inset: 0; z-index: 99999; overflow: auto; border-radius: 0; }
 #attackmap header, #attackmap footer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
 #attackmap header { padding-bottom: 12px; order: -2; }
@@ -29,7 +30,7 @@
 /* Wide or full screen: map in the middle, lists on both sides */
 @container (min-width: 1200px) {
   #attackmap { grid-template-columns: 240px minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr) auto; height: max(560px, calc(100vh - 260px)); }
-  #attackmap-frame.am-full #attackmap { height: 100vh; border: 0; }
+  #attackmap-frame.am-full #attackmap, .am-public #attackmap { height: 100vh; border: 0; }
   #attackmap .am-map, #attackmap header { order: 0; }
   #attackmap .am-map { grid-column: auto; aspect-ratio: auto; }
   #attackmap .am-side { max-height: none; margin-top: 0; }
@@ -285,7 +286,9 @@
 
   async function poll() {
     try {
-      const response = await fetch(location.pathname, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" });
+      const response = await (initial.live ? fetch(initial.live) : fetch(location.pathname, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" }));
+      if (response.status === 401) return status("The login has changed. Reload the page to sign in.", true);
+      if (response.status === 403 && initial.live) return status("Access was blocked by BunkerWeb. Reload the page to check.", true);
       if (response.status === 403) return status("Live updates need an administrator account. Reload the page to refresh.", true);
       if (new URL(response.url).pathname.endsWith("/login")) return status("Your session has expired. Reload the page to sign in.", true);
       if (!response.ok) throw new Error(response.status);

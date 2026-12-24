@@ -2,7 +2,7 @@
   "id": "attackmap",
   "name": "Attack Map",
   "description": "Live world map of the requests blocked by BunkerWeb.",
-  "version": "1.0",
+  "version": "1.1",
   "stream": "no",
   "settings": {
     "USE_ATTACKMAP": {
@@ -22,6 +22,42 @@
       "label": "Server location (latitude,longitude)",
       "regex": "^-?([0-8]?[0-9](\\.[0-9]+)?|90(\\.0+)?),-?((1[0-7][0-9]|[0-9]?[0-9])(\\.[0-9]+)?|180(\\.0+)?)$",
       "type": "text"
+    },
+    "ATTACKMAP_PUBLIC": {
+      "context": "multisite",
+      "default": "no",
+      "help": "Serve the attack map on this service, outside the web UI, behind its own login. It shows full IPs, URLs and the domains of every service.",
+      "id": "attackmap-public",
+      "label": "Serve the map on this service",
+      "regex": "^(yes|no)$",
+      "type": "check"
+    },
+    "ATTACKMAP_PATH": {
+      "context": "multisite",
+      "default": "/attack-map",
+      "help": "Path of the page on the service, / for a domain that only shows the map.",
+      "id": "attackmap-path",
+      "label": "Path",
+      "regex": "^/[A-Za-z0-9._/-]{0,100}$",
+      "type": "text"
+    },
+    "ATTACKMAP_USER": {
+      "context": "multisite",
+      "default": "",
+      "help": "User name of the page. Nobody can sign in while it is empty.",
+      "id": "attackmap-user",
+      "label": "User name",
+      "regex": "^[^:]{0,100}$",
+      "type": "text"
+    },
+    "ATTACKMAP_PASSWORD": {
+      "context": "multisite",
+      "default": "",
+      "help": "Password of the page, 12 characters or more. Nobody can sign in while it is empty.",
+      "id": "attackmap-password",
+      "label": "Password",
+      "regex": "^(.{12,200})?$",
+      "type": "password"
     }
   }
 }

@@ -25,6 +25,32 @@ ATTACKMAP_TARGET: "-8.65,115.22"
 
 `USE_METRICS` must stay on (it is by default). Behind a CDN or load balancer, configure real IP first, otherwise every attack seems to come from the proxy.
 
+## Map outside the web UI
+
+The same map can be served on one of your services, for people who have no account on the web UI. It has its own login and gives no access to any setting. For a domain that only shows the map:
+
+```yaml
+SERVER_NAME: "www.example.com map.example.com"
+map.example.com_ATTACKMAP_PUBLIC: "yes"
+map.example.com_ATTACKMAP_PATH: "/"
+map.example.com_ATTACKMAP_USER: "noc"
+map.example.com_ATTACKMAP_PASSWORD: "a long random password"
+```
+
+| Setting              | Default       | Description                                                      |
+| -------------------- | ------------- | ---------------------------------------------------------------- |
+| `ATTACKMAP_PUBLIC`   | `no`          | Serve the map on this service.                                   |
+| `ATTACKMAP_PATH`     | `/attack-map` | Path of the page.                                                |
+| `ATTACKMAP_USER`     | empty         | User name. Nobody can sign in while it is empty.                 |
+| `ATTACKMAP_PASSWORD` | empty         | Password, 12 characters or more. Same rule when empty.           |
+
+- **It shows everything**: full IPs, attacked URLs and the domains of all your services. Give the login only to people who may see that.
+- Set these on one service, not globally, or every domain serves the map.
+- Use HTTPS: the browser sends the password with every request.
+- Whitelisted clients must sign in too. Repeated wrong passwords get the IP banned by the bad behavior plugin, unless that IP is whitelisted.
+- There is one login per service. Change the password to revoke access.
+- With several BunkerWeb instances, the page shows the blocks of the instance that answers. The web UI page covers all of them.
+
 ## Limits
 
 - Positions are per country, not per city: that is the precision of the GeoIP database BunkerWeb ships with. VPNs and proxies show the country of their exit.

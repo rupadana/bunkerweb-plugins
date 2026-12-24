@@ -9,6 +9,7 @@ PORT="${PORT:-18080}"
 UI="http://localhost:$((PORT - 1080))"
 NET="${NET:-10.20.30}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-Aa1!$(openssl rand -hex 12)}"
+MAP_PASSWORD="${MAP_PASSWORD:-$(openssl rand -hex 12)}"
 JAR="$(mktemp)"
 
 compose() {
@@ -29,7 +30,8 @@ services:
     environment:
       <<: *env
       BUNKERWEB_INSTANCES: bunkerweb
-      SERVER_NAME: www.example.com
+      MULTISITE: "yes"
+      SERVER_NAME: www.example.com map.example.com
       USE_REVERSE_PROXY: "yes"
       REVERSE_PROXY_HOST: http://app
       REVERSE_PROXY_URL: /
@@ -38,9 +40,16 @@ services:
       USE_BUNKERNET: "no"
       USE_BLACKLIST: "no"
       USE_DNSBL: "no"
+      USE_LIMIT_REQ: "no"
       SEND_ANONYMOUS_REPORT: "no"
       USE_ATTACKMAP: "yes"
       ATTACKMAP_TARGET: "-8.65,115.22"
+      WHITELIST_IP: 203.0.113.99
+      # On the root of a service that also has a reverse proxy there
+      map.example.com_ATTACKMAP_PUBLIC: "yes"
+      map.example.com_ATTACKMAP_PATH: /
+      map.example.com_ATTACKMAP_USER: noc
+      map.example.com_ATTACKMAP_PASSWORD: "$MAP_PASSWORD"
     networks: [net]
   bw-ui:
     image: bunkerity/bunkerweb-ui:$BW_TAG
@@ -65,6 +74,9 @@ EOF
 
 # attack IP [URL]: status code of a request ModSecurity blocks
 attack() { curl -s -o /dev/null -w '%{http_code}' -H "Host: www.example.com" -H "X-Forwarded-For: $1" "http://localhost:$PORT${2:-/?id=1%27%20OR%201=1--}"; }
+# map PATH [curl options]: request to the public map
+map() { curl -s -H "Host: map.example.com" "${@:2}" "http://localhost:$PORT$1"; }
+code() { map "$@" -o /dev/null -w '%{http_code}'; }
 ui() { curl -s -b "$JAR" -c "$JAR" "$@"; }
 token() { grep -o 'name="csrf_token"[^>]*value="[^"]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
 has() { grep -qF -- "$1" <<<"$2" && echo yes || echo no; }
@@ -103,5 +115,21 @@ expect "attack from China is blocked" 403 "$(attack 114.114.114.114)"
 sleep 7
 live="$(ui -X POST -H "X-CSRFToken: $csrf" -H 'Content-Type: application/json' -d '{}' "$UI/plugins/attackmap")"
 expect "live refresh returns the new block" yes "$(has '114.114.114.114' "$live")"
-expect "page needs a login" 302 "$(curl -s -o /dev/null -w '%{http_code}' "$UI/plugins/attackmap")"
+good="noc:$MAP_PASSWORD"
+for path in / /attackmap-assets/data /attackmap-assets/topojson.js /attackmap-assets/world.json; do
+	expect "public $path needs a login" 401 "$(code "$path")"
+	expect "public $path opens with the right login" 200 "$(code "$path" -u "$good")"
+done
+expect "public map asks the browser for a login" yes "$(has 'WWW-Authenticate: Basic' "$(map / -D - -o /dev/null)")"
+expect "wrong password is refused" 401 "$(code / -u noc:wrong-password -H 'X-Forwarded-For: 203.0.113.50')"
+expect "empty login is refused" 401 "$(code / -u : -H 'X-Forwarded-For: 203.0.113.51')"
+expect "whitelisted IP still needs a login" 401 "$(code /attackmap-assets/data -H 'X-Forwarded-For: 203.0.113.99')"
+expect "refused answer holds no attack data" no "$(has 77.88.8.8 "$(map / )$(map /attackmap-assets/data)")"
+page="$(map / -u "$good")"
+expect "public page holds the attacks" yes "$(has '"country":"RU"' "$page")"
+expect "public page is fully rendered" no "$(has '{{' "$page")"
+expect "attack URL cannot inject a script in the public page" no "$(has '<script>alert(1)' "$page")"
+expect "public data is valid JSON with the attacks" yes "$(map /attackmap-assets/data -u "$good" | python3 -c 'import json, sys; print("yes" if any(a["ip"] == "114.114.114.114" for a in json.load(sys.stdin)["data"]["attacks"]) else "no")')"
+expect "other services do not serve the map" no "$(has attackmap "$(curl -s -u "$good" -H 'Host: www.example.com' "http://localhost:$PORT/attackmap-assets/data")")"
+expect "UI page needs a login" 302 "$(curl -s -o /dev/null -w '%{http_code}' "$UI/plugins/attackmap")"
 echo "✅ Attack Map tests OK on BunkerWeb $BW_TAG"
