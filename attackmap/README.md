@@ -50,13 +50,13 @@ map.example.com_ATTACKMAP_PASSWORD: "a long random password"
 - Use HTTPS: the browser sends the password with every request.
 - Whitelisted clients must sign in too. Repeated wrong passwords get the IP banned by the bad behavior plugin, unless that IP is whitelisted.
 - There is one login per service. Change the password to revoke access.
-- With several BunkerWeb instances, the page shows the blocks of the instance that answers. The web UI page covers all of them.
+- Without Redis, the page starts empty after each BunkerWeb restart, and with several instances it only shows the blocks of the one that answers. With `USE_REDIS=yes` it shows the same history as the web UI.
 
 ## Limits
 
 - Positions are per country, not per city: that is the precision of the GeoIP database BunkerWeb ships with. VPNs and proxies show the country of their exit.
 - Private and unknown IPs are listed but not drawn.
-- A period can only count the blocks BunkerWeb still holds. The page shows the date of the oldest one it counted. By default that is 1,000 per worker, kept in memory (`METRICS_MAX_BLOCKED_REQUESTS`), or 10,000 with Redis (`METRICS_MAX_BLOCKED_REQUESTS_REDIS`). The web UI page counts at most 10,000. The page outside the web UI always counts from memory, even with Redis.
+- A period can only count the blocks BunkerWeb still holds. The page shows the date of the oldest one it counted. By default that is 1,000 per worker, kept in memory (`METRICS_MAX_BLOCKED_REQUESTS`), or 10,000 with Redis (`METRICS_MAX_BLOCKED_REQUESTS_REDIS`). Both pages count at most 10,000.
 - At most 40 arcs are drawn per refresh.
 - Requests that `SECURITY_MODE=detect` only logged are left out, since they were not blocked.
 - Live refresh needs an administrator account. Other users see the state at page load.

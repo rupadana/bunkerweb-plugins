@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs the attackmap plugin in a real BunkerWeb with its web UI: ./.tests/attackmap.sh [version]
+# USE_REDIS=no tests without Redis.
 # DEMO=1 ADMIN_PASSWORD=... leaves it running, sign in as "admin".
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -8,6 +9,7 @@ export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-attackmap-tests}"
 PORT="${PORT:-18080}"
 UI="http://localhost:$((PORT - 1080))"
 NET="${NET:-10.20.30}"
+USE_REDIS="${USE_REDIS:-yes}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-Aa1!$(openssl rand -hex 12)}"
 MAP_PASSWORD="${MAP_PASSWORD:-$(openssl rand -hex 12)}"
 JAR="$(mktemp)"
@@ -43,6 +45,8 @@ services:
       USE_LIMIT_REQ: "no"
       SEND_ANONYMOUS_REPORT: "no"
       USE_ATTACKMAP: "yes"
+      USE_REDIS: "$USE_REDIS"
+      REDIS_HOST: bw-redis
       ATTACKMAP_TARGET: "-8.65,115.22"
       WHITELIST_IP: 203.0.113.99
       # On the root of a service that also has a reverse proxy there
@@ -59,6 +63,9 @@ services:
     environment:
       ADMIN_USERNAME: admin
       ADMIN_PASSWORD: "$ADMIN_PASSWORD"
+    networks: [net]
+  bw-redis:
+    image: redis:7-alpine
     networks: [net]
   app:
     image: nginx:alpine
@@ -134,5 +141,10 @@ expect "attack URL cannot inject a script in the public page" no "$(has '<script
 expect "public data is valid JSON with the attacks" yes "$(map /attackmap-assets/data -u "$good" | python3 -c 'import json, sys; print("yes" if any(a["ip"] == "114.114.114.114" for a in json.load(sys.stdin)["data"]["attacks"]) else "no")')"
 expect "public data uses the chosen period" 60 "$(map '/attackmap-assets/data?range=60' -u "$good" | python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["range"])')"
 expect "other services do not serve the map" no "$(has attackmap "$(curl -s -u "$good" -H 'Host: www.example.com' "http://localhost:$PORT/attackmap-assets/data")")"
+if [ "$USE_REDIS" = yes ]; then
+	compose restart bunkerweb >/dev/null 2>&1
+	for _ in $(seq 60); do [ "$(code / -u "$good")" = 200 ] && break; sleep 1; done
+	expect "public map keeps its history after a restart" yes "$(has 77.88.8.8 "$(map /attackmap-assets/data -u "$good")")"
+fi
 expect "UI page needs a login" 302 "$(curl -s -o /dev/null -w '%{http_code}' "$UI/plugins/attackmap")"
 echo "✅ Attack Map tests OK on BunkerWeb $BW_TAG"

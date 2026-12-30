@@ -2,6 +2,7 @@ local cjson = require "cjson"
 local class = require "middleclass"
 local datastore = require "bunkerweb.datastore"
 local plugin = require "bunkerweb.plugin"
+local rediskeys = require "bunkerweb.rediskeys"
 local utils = require "bunkerweb.utils"
 
 local attackmap = class("attackmap", plugin)
@@ -19,6 +20,9 @@ local RANGES = { [15] = 1, [60] = 1, [360] = 10, [1440] = 30, [10080] = 180, [43
 local DEFAULT_RANGE = 1440
 local MAX_LATEST = 100
 local MAX_RANK = 250
+-- ponytail: same limit as ui/actions.py (what Redis keeps by default), a bigger history needs counting in Redis
+local MAX_REPORTS = 10000
+local REDIS_PAGE = 500
 
 function attackmap:initialize(ctx)
 	plugin.initialize(self, "attackmap", ctx)
@@ -65,6 +69,37 @@ local function top(reports, field)
 	return result
 end
 
+-- Calls add() on the blocks kept in Redis, newest first, page after page until one is entirely older than start.
+-- Memory is lost when BunkerWeb restarts and only covers this instance, Redis has the history of all of them.
+function attackmap:read_redis(start, add)
+	local ok, err = self.clusterstore:connect(true)
+	if not ok then
+		return self.logger:log(ERR, "can't connect to redis, counting from memory only : " .. err)
+	end
+	local key = rediskeys.reports(self.clusterstore.cluster_mode, {})[1]
+	for offset = 0, MAX_REPORTS - 1, REDIS_PAGE do
+		-- Counted from the end: blocks added meanwhile only make pages overlap, and add() skips duplicates
+		local page
+		page, err = self.clusterstore:call("lrange", key, -offset - REDIS_PAGE, -offset - 1)
+		if not page then
+			self.logger:log(ERR, "can't read blocks from redis : " .. tostring(err))
+			break
+		end
+		local recent = false
+		for _, raw in ipairs(page) do
+			local decoded, report = pcall(cjson.decode, raw)
+			if decoded and type(report) == "table" then
+				recent = date(report) >= start or recent
+				add(report)
+			end
+		end
+		if #page < REDIS_PAGE or not recent then
+			break
+		end
+	end
+	self.clusterstore:close()
+end
+
 -- Same shape as the web UI action, so both pages share one script
 function attackmap:statistics(period)
 	period = tonumber(period)
@@ -72,17 +107,30 @@ function attackmap:statistics(period)
 		period = DEFAULT_RANGE
 	end
 	local now = ngx.now()
-	local reports = {}
+	local start = now - period * 60
+	local reports, seen = {}, {}
+	local function add(report)
+		local id = report.id
+		if report.security_mode == "detect" or date(report) < start or (id and seen[id]) then
+			return
+		end
+		if id then
+			seen[id] = true
+		end
+		reports[#reports + 1] = report
+	end
+	-- Memory also has the last seconds, not sent to Redis yet
 	local store = datastore:new(ngx.shared.metrics_datastore)
 	for _, key in ipairs(store:keys()) do
 		if key:match("^requests_%d+$") then
 			local ok, list = pcall(cjson.decode, (store:get(key)))
 			for _, report in ipairs(ok and type(list) == "table" and list or {}) do
-				if report.security_mode ~= "detect" and date(report) >= now - period * 60 then
-					reports[#reports + 1] = report
-				end
+				add(report)
 			end
 		end
+	end
+	if self.use_redis then
+		self:read_redis(start, add)
 	end
 	table.sort(reports, function(a, b)
 		return date(a) > date(b)
