@@ -65,7 +65,7 @@
   <div class="am-map"><canvas role="img" aria-label="World map of blocked requests by country of origin. The lists beside it hold the same data."></canvas></div>
   <div class="am-side">
     <section><h3 class="am-chart-title">Blocks over time</h3><div class="am-chart" role="img"></div></section>
-    <section><h3>Latest blocks</h3><ul class="am-feed"></ul></section>
+    <section><h3>Latest blocks</h3><ul class="am-feed"><li>Loading</li></ul></section>
   </div>
   <footer><span>Circle: country of origin, larger with more blocks. Moving line: one blocked request heading to your server.</span><span class="am-legend"></span></footer>
 </div>
@@ -87,7 +87,7 @@
   const names = new Intl.DisplayNames(["en"], { type: "region" });
   const target = initial.target || [115.22, -8.65];
   const seen = new Set(), centers = {};
-  let countries = [], stats = {}, arcs = [], counts = {}, view = {}, frame = 0, timer = 0, request = 0;
+  let countries = [], stats = {}, arcs = [], counts = {}, view = {}, frame = 0, timer = 0, request = 0, shown = 0;
 
   const color = (reason) => COLORS[reason] || OTHER;
   const place = (code) => (/^[A-Z]{2}$/.test(code) ? names.of(code) : "Unknown location");
@@ -240,30 +240,11 @@
     return date.toDateString() === new Date().toDateString() ? date.toLocaleTimeString() : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
   };
 
-  function update(data) {
-    // Blocks that only appear because the period changed are not new, they get no arc
-    const changed = stats.range && stats.range !== data.range;
-    const attacks = data.attacks, fresh = changed ? [] : attacks.filter((attack) => !seen.has(attack.id));
-    seen.clear();
-    attacks.forEach((attack) => seen.add(attack.id));
+  function showStats(data) {
     stats = data;
     counts = rank("country");
     rank("ip");
     rank("server_name");
-
-    $(".am-feed").replaceChildren(
-      ...attacks.slice(0, 40).map((attack) => {
-        const li = el("li"), dot = el("span", undefined, "am-dot");
-        dot.style.background = color(attack.reason);
-        li.append(
-          dot,
-          `${attack.reason} · ${place(attack.country)}`,
-          el("small", `${when(attack.date)} · ${attack.ip} → ${attack.server_name}`),
-          el("small", `${attack.method} ${attack.url}`),
-        );
-        return li;
-      }),
-    );
 
     const step = span(data.range / data.bars.length), peak = Math.max(...data.bars);
     $(".am-chart-title").textContent = `Blocks per ${step}`;
@@ -285,6 +266,30 @@
         return item;
       }),
     );
+    redraw();
+  }
+
+  function showLatest({ range, attacks }) {
+    // Blocks that only appear because the period changed are not new, they get no arc
+    const fresh = shown && shown !== range ? [] : attacks.filter((attack) => !seen.has(attack.id));
+    shown = range;
+    seen.clear();
+    attacks.forEach((attack) => seen.add(attack.id));
+
+    $(".am-feed").replaceChildren(
+      ...attacks.slice(0, 40).map((attack) => {
+        const li = el("li"), dot = el("span", undefined, "am-dot");
+        dot.style.background = color(attack.reason);
+        li.append(
+          dot,
+          `${attack.reason} · ${place(attack.country)}`,
+          el("small", `${when(attack.date)} · ${attack.ip} → ${attack.server_name}`),
+          el("small", `${attack.method} ${attack.url}`),
+        );
+        return li;
+      }),
+      ...(attacks.length ? [] : [el("li", "No blocked requests in this period")]),
+    );
 
     // ponytail: at most MAX_ARCS arcs per refresh, a flood would otherwise freeze the tab. Lists count all of them.
     if (!still.matches && !document.hidden) {
@@ -302,24 +307,39 @@
   }
   const live = () => status(`${stats.total.toLocaleString()} blocks${stats.total ? `, oldest ${when(stats.oldest)}` : ""}. Updated ${new Date().toLocaleTimeString()}.`);
 
-  async function poll() {
+  // Asks for the statistics ("data") or the "latest" blocks. Throws a message when asking again is pointless.
+  async function ask(part) {
+    // Two paths outside the web UI, so each has its own share of the request limit
+    const query = `?range=${select.value}${initial.live ? "" : `&part=${part}`}`;
+    const response = await (initial.live ? fetch(initial.live + part + query) : fetch(location.pathname + query, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" }));
+    if (response.status === 401) throw "The login has changed. Reload the page to sign in.";
+    if (response.status === 403 && initial.live) throw "Access was blocked by BunkerWeb. Reload the page to check.";
+    if (response.status === 403) throw "Live updates need an administrator account. Reload the page to refresh.";
+    if (new URL(response.url).pathname.endsWith("/login")) throw "Your session has expired. Reload the page to sign in.";
+    if (!response.ok) throw new Error(response.status);
+    return (await response.json()).data;
+  }
+
+  async function poll(statsShown) {
     clearTimeout(timer);
     // An answer that arrives after the period changed again is dropped
-    const current = ++request, query = `?range=${select.value}`;
+    const current = ++request;
     try {
-      const response = await (initial.live ? fetch(initial.live + query) : fetch(location.pathname + query, { method: "POST", headers: { "X-CSRFToken": CSRF, "Content-Type": "application/json" }, body: "{}" }));
+      if (!statsShown) {
+        const data = await ask("data");
+        if (current !== request) return;
+        showStats(data);
+        live();
+      }
+      const data = await ask("latest");
       if (current !== request) return;
-      if (response.status === 401) return status("The login has changed. Reload the page to sign in.", true);
-      if (response.status === 403 && initial.live) return status("Access was blocked by BunkerWeb. Reload the page to check.", true);
-      if (response.status === 403) return status("Live updates need an administrator account. Reload the page to refresh.", true);
-      if (new URL(response.url).pathname.endsWith("/login")) return status("Your session has expired. Reload the page to sign in.", true);
-      if (!response.ok) throw new Error(response.status);
-      const { data } = await response.json();
-      if (current !== request) return;
-      update(data);
-      live();
+      showLatest(data);
     } catch (error) {
       if (current !== request) return;
+      if (typeof error === "string") {
+        if (!shown) $(".am-feed").replaceChildren(el("li", "The latest blocks could not be loaded."));
+        return status(error, true);
+      }
       status("Could not refresh the map, retrying.", true);
     }
     timer = setTimeout(poll, POLL);
@@ -367,11 +387,11 @@
     .finally(() => {
       new ResizeObserver(resize).observe(canvas);
       if (initial.top) {
-        update(initial);
+        showStats(initial);
         live();
       }
       if (!countries.length) status("The world map could not be loaded. The lists still work.", true);
-      timer = setTimeout(poll, +select.value === initial.range ? POLL : 0);
+      poll(+select.value === initial.range);
     });
 })();
 </script>

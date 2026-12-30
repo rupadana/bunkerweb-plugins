@@ -1,4 +1,4 @@
-# Same reports into the web UI and the public page, same statistics out: check.py CONTAINER
+# Without Redis: same reports into the web UI and the public page, same statistics out: check.py CONTAINER
 import json, subprocess, sys, time
 from pathlib import Path
 
@@ -9,10 +9,12 @@ import actions
 now = int(time.time())
 report = {"ip": "8.8.8.8", "country": "US", "server_name": "a", "method": "GET", "url": "/", "status": 403, "reason": "limit", "security_mode": "block"}
 reports = [report | {"id": str(age), "date": now - age} for age in (5, 70, 1000, 5000, 30000, 100000, 700000, 3000000)]
-# More than one page of Redis
+# More than the first page the web UI asks for
 reports[4:4] = [report | {"id": f"many{i}", "date": now - 20000 - i} for i in range(1200)]
 reports.insert(1, report | {"id": "detect", "date": now - 6, "security_mode": "detect"})
 actions.time = lambda: now
+# Without Redis, redis.py covers the rest
+actions._summary = lambda *_: None
 
 
 class Reports:
@@ -33,17 +35,16 @@ http {
   init_by_lua_file /tmp/check.lua;
 }
 """
-# Unknown periods fall back to 24 hours
-totals = {"15": 2, "60": 3, "360": 1204, "1440": 1205, "10080": 1206, "43200": 1207, "7": 1205, "x": 1205}
+assert [actions._period(value) for value in ("60", "7", "x", None)] == [60, 1440, 1440, 1440]
+totals = {"15": 2, "60": 3, "360": 1204, "1440": 1205, "10080": 1206, "43200": 1207}
 container("cat > /tmp/check.lua", Path(__file__).with_suffix(".lua").read_text())
 container("cat > /tmp/reports.json", json.dumps(reports))
 container("cat > /tmp/check.conf", NGINX)
 run = container(f"NOW={now} PERIODS={','.join(totals)} timeout 20 nginx -c /tmp/check.conf", "")
 public = [json.loads(line) for line in run.stdout.splitlines() if line.startswith("{")]
-# Once from memory, once with Redis
-assert len(public) == 2 * len(totals), run.stderr
-for (period, total), page in zip([*totals.items()] * 2, public):
-    ui = actions._statistics(Reports(), period)
+assert len(public) == len(totals), run.stderr
+for (period, total), page in zip(totals.items(), public):
+    ui = actions._statistics(Reports(), int(period)) | {"attacks": actions._latest(Reports(), int(period))["attacks"]}
     assert ui["total"] == sum(ui["bars"]) == total, (period, ui)
     assert ui == page, (period, ui, page)
 print("yes")

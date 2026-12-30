@@ -6,7 +6,7 @@ Live world map of the requests BunkerWeb blocked, on a page of the web UI (**Plu
 - Circles grow with the number of blocks per country.
 - Lists show the top countries, IPs and targeted services, blocks over time, and the latest blocks with their URL.
 - **Period** sets what the circles, lists and chart count: the last 15 minutes, hour, 6 hours, 24 hours (default), 7 days or 30 days. Each browser remembers its choice.
-- The page refreshes every 5 seconds. **Full screen** suits a wall display.
+- The page loads the statistics first, then the latest blocks, and refreshes both every 5 seconds. **Full screen** suits a wall display.
 
 Tested with BunkerWeb 1.6.20, with and without Redis.
 
@@ -56,10 +56,12 @@ map.example.com_ATTACKMAP_PASSWORD: "a long random password"
 
 - Positions are per country, not per city: that is the precision of the GeoIP database BunkerWeb ships with. VPNs and proxies show the country of their exit.
 - Private and unknown IPs are listed but not drawn.
-- A period can only count the blocks BunkerWeb still holds. The page shows the date of the oldest one it counted. By default that is 1,000 per worker, kept in memory (`METRICS_MAX_BLOCKED_REQUESTS`), or 10,000 with Redis (`METRICS_MAX_BLOCKED_REQUESTS_REDIS`). Both pages count at most 10,000.
+- With Redis, BunkerWeb keeps a summary of the blocks, so a period of 30 days stays complete even after the reports themselves are dropped. The first run counts every report Redis still holds, up to 30 days back. It is updated every 5 seconds. Periods start on whole minutes, hours or days (UTC), so "24 hours" can be up to 30 minutes shorter.
+- Without Redis, a period can only count the blocks still in memory: 1,000 per worker by default (`METRICS_MAX_BLOCKED_REQUESTS`). They are lost when BunkerWeb restarts.
+- The summary lists the 250 most frequent IPs, countries and services of each bar of the chart. Totals are exact.
 - At most 40 arcs are drawn per refresh.
 - Requests that `SECURITY_MODE=detect` only logged are left out, since they were not blocked.
-- Live refresh needs an administrator account. Other users see the state at page load.
+- In the web UI, the latest blocks and the live refresh need an administrator account. Other users see the statistics at page load.
 
 ## Tests
 

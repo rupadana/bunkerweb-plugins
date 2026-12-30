@@ -47,6 +47,7 @@ services:
       USE_ATTACKMAP: "yes"
       USE_REDIS: "$USE_REDIS"
       REDIS_HOST: bw-redis
+      METRICS_MAX_BLOCKED_REQUESTS_REDIS: 100k
       ATTACKMAP_TARGET: "-8.65,115.22"
       WHITELIST_IP: 203.0.113.99
       # On the root of a service that also has a reverse proxy there
@@ -86,6 +87,7 @@ map() { curl -s -H "Host: map.example.com" "${@:2}" "http://localhost:$PORT$1"; 
 code() { map "$@" -o /dev/null -w '%{http_code}'; }
 ui() { curl -s -b "$JAR" -c "$JAR" "$@"; }
 token() { grep -o 'name="csrf_token"[^>]*value="[^"]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
+total() { python3 -c 'import json, sys; d = json.load(sys.stdin)["data"]; print(d["range"], d["total"], sorted(d["top"]["ip"].items()))'; }
 has() { grep -qF -- "$1" <<<"$2" && echo yes || echo no; }
 
 expect() {
@@ -115,17 +117,17 @@ csrf="$(ui "$UI/login" | token)"
 expect "sign in works" 302 "$(ui -o /dev/null -w '%{http_code}' --data-urlencode "csrf_token=$csrf" --data-urlencode username=admin --data-urlencode "password=$ADMIN_PASSWORD" "$UI/login")"
 page="$(ui "$UI/plugins/attackmap")"
 expect "map page is served" yes "$(has '<div id="attackmap">' "$page")"
-expect "blocks carry their country" yes "$(has '"country": "RU"' "$page")"
+expect "page counts blocks per country" yes "$(has '"RU": 1' "$page")"
 expect "server location comes from the setting" yes "$(has '"target": [115.22, -8.65]' "$page")"
-expect "attack URL cannot inject a script" no "$(has '<script>alert(1)' "$page")"
+expect "page loads without the list of attacks" no "$(has 'alert(1)' "$page")"
 csrf="$(grep -o 'const CSRF = "[^"]*"' <<<"$page" | cut -d'"' -f2)"
 expect "attack from China is blocked" 403 "$(attack 114.114.114.114)"
 sleep 7
-live="$(ui -X POST -H "X-CSRFToken: $csrf" -H 'Content-Type: application/json' -d '{}' "$UI/plugins/attackmap?range=15")"
+live="$(ui -X POST -H "X-CSRFToken: $csrf" -H 'Content-Type: application/json' -d '{}' "$UI/plugins/attackmap?range=15&part=latest")"
 expect "live refresh returns the new block" yes "$(has '114.114.114.114' "$live")"
 expect "live refresh uses the chosen period" 15 "$(python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["range"])' <<<"$live")"
 good="noc:$MAP_PASSWORD"
-for path in / /attackmap-assets/data /attackmap-assets/topojson.js /attackmap-assets/world.json; do
+for path in / /attackmap-assets/data /attackmap-assets/latest /attackmap-assets/topojson.js /attackmap-assets/world.json; do
 	expect "public $path needs a login" 401 "$(code "$path")"
 	expect "public $path opens with the right login" 200 "$(code "$path" -u "$good")"
 done
@@ -133,18 +135,20 @@ expect "public map asks the browser for a login" yes "$(has 'WWW-Authenticate: B
 expect "wrong password is refused" 401 "$(code / -u noc:wrong-password -H 'X-Forwarded-For: 203.0.113.50')"
 expect "empty login is refused" 401 "$(code / -u : -H 'X-Forwarded-For: 203.0.113.51')"
 expect "whitelisted IP still needs a login" 401 "$(code /attackmap-assets/data -H 'X-Forwarded-For: 203.0.113.99')"
-expect "refused answer holds no attack data" no "$(has 77.88.8.8 "$(map / )$(map /attackmap-assets/data)")"
+expect "refused answer holds no attack data" no "$(has 77.88.8.8 "$(map / )$(map /attackmap-assets/latest)")"
 page="$(map / -u "$good")"
-expect "public page holds the attacks" yes "$(has '"country":"RU"' "$page")"
+expect "public page counts blocks per country" yes "$(has '"RU":1' "$page")"
 expect "public page is fully rendered" no "$(has '{{' "$page")"
-expect "attack URL cannot inject a script in the public page" no "$(has '<script>alert(1)' "$page")"
-expect "public data is valid JSON with the attacks" yes "$(map /attackmap-assets/data -u "$good" | python3 -c 'import json, sys; print("yes" if any(a["ip"] == "114.114.114.114" for a in json.load(sys.stdin)["data"]["attacks"]) else "no")')"
+expect "public page loads without the list of attacks" no "$(has 'alert(1)' "$page")"
+expect "public list is valid JSON with the attacks" yes "$(map /attackmap-assets/latest -u "$good" | python3 -c 'import json, sys; print("yes" if any(a["ip"] == "114.114.114.114" for a in json.load(sys.stdin)["data"]["attacks"]) else "no")')"
 expect "public data uses the chosen period" 60 "$(map '/attackmap-assets/data?range=60' -u "$good" | python3 -c 'import json, sys; print(json.load(sys.stdin)["data"]["range"])')"
 expect "other services do not serve the map" no "$(has attackmap "$(curl -s -u "$good" -H 'Host: www.example.com' "http://localhost:$PORT/attackmap-assets/data")")"
 if [ "$USE_REDIS" = yes ]; then
 	compose restart bunkerweb >/dev/null 2>&1
 	for _ in $(seq 60); do [ "$(code / -u "$good")" = 200 ] && break; sleep 1; done
-	expect "public map keeps its history after a restart" yes "$(has 77.88.8.8 "$(map /attackmap-assets/data -u "$good")")"
+	expect "public map keeps its history after a restart" yes "$(has 77.88.8.8 "$(map /attackmap-assets/latest -u "$good")")"
+	expect "all reports in Redis are counted once" yes "$(python3 .tests/attackmap/redis.py "$(compose ps -q bw-redis)" "http://localhost:$PORT" "$good" 2>&1)"
+	expect "web UI counts the same" "$(map '/attackmap-assets/data?range=43200' -u "$good" | total)" "$(ui -X POST -H "X-CSRFToken: $csrf" -H 'Content-Type: application/json' -d '{}' "$UI/plugins/attackmap?range=43200" | total)"
 fi
 expect "UI page needs a login" 302 "$(curl -s -o /dev/null -w '%{http_code}' "$UI/plugins/attackmap")"
 echo "✅ Attack Map tests OK on BunkerWeb $BW_TAG"
